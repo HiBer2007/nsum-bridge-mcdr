@@ -60,7 +60,9 @@ python -m nsum_bridge.cli --list-cores
 `mcdreforged.plugin.json` 指定的入口 `nsum_bridge`。
 
 依赖：MCDReforged >= 2.10；NSUM Runtime（`NeoServerUpdateModpack`）在 `nsum_runtime` 指定的路径；
-Java 在 `java` 指定的路径或 PATH。**不需要 FLFHMCL**。\n\n兼容 NSUM Runtime **>= 1.0.7**（多地址自动最快、单地址超时回退；旧版 Runtime 仍可同步，但不会自动选优）。
+Java 在 `java` 指定的路径或 PATH。**不需要 FLFHMCL**。
+
+兼容 NSUM Runtime **>= 1.0.7**（多地址自动最快、单地址超时回退；旧版 Runtime 仍可同步，但不会自动选优）。
 
 ## 配置
 
@@ -86,10 +88,13 @@ MCDR 插件配置目录下的 `config.json`（首次加载自动生成）：
 ```
 
 - `server_dir`：服务端工作目录（相对 MCDR 根目录或绝对路径），实例标记位于 `<server_dir>/.NSUM/instance.json`。
-- `nsum_runtime`：NSUM Runtime 可执行文件（Linux 下为 `NeoServerUpdateModpack`）。\n- `repo_preference`：`auto`（默认，最快）/ `ssh` / `https` / `http` / `manual`（只用 `repo` 指定地址）；\n- `repo_timeout_seconds`：每个地址的探测/克隆超时秒数，`0` 使用 Runtime 默认（探测 8s、克隆 120s）。
+- `nsum_runtime`：NSUM Runtime 可执行文件（Linux 下为 `NeoServerUpdateModpack`）。
+- `repo_preference`：`auto`（默认，最快）/ `ssh` / `https` / `http` / `manual`（只用 `repo` 指定地址）；
+- `repo_timeout_seconds`：每个地址的探测/克隆超时秒数，`0` 使用 Runtime 默认（探测 8s、克隆 120s）。
 - `auto_install_core`：是否自动安装/切换服务端核心。
 - `launch_on_sync_failure`：同步失败时是否仍允许启动（默认 false，即失败即中止）。
 - `prepare_on_load`：MCDR 版本不支持 `on_server_start_pre` 时，可在加载阶段预同步。
+- `timeout_seconds`：单次同步总超时（默认 1800s），超时会终止 Runtime 并阻止启动。
 
 实例标记示例（与客户端 bridge 共用格式，服务端多 `branchType` / `core` / `coreVersion`）：
 

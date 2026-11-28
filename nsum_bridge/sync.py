@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import re
 import subprocess
+import threading
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable, List, Optional, Sequence
@@ -78,6 +79,19 @@ def sync(config, log: Log = print) -> SyncResult:
         errors="replace",
     )
     assert process.stdout is not None
+    timed_out = [False]
+    timer = None
+    if config.timeout_seconds > 0:
+        def _on_timeout() -> None:
+            timed_out[0] = True
+            log(f"[NSUM] 同步超时（{config.timeout_seconds}s），终止 Runtime")
+            try:
+                process.kill()
+            except Exception:  # noqa: BLE001
+                pass
+        timer = threading.Timer(config.timeout_seconds, _on_timeout)
+        timer.daemon = True
+        timer.start()
     for raw in process.stdout:
         line = raw.rstrip("\r\n")
         if not line.strip():
@@ -91,7 +105,13 @@ def sync(config, log: Log = print) -> SyncResult:
             log(f"[NSUM] {bar.group(1)}% {bar.group(2).strip()}")
         else:
             log("[NSUM] " + line)
-    code = process.wait(timeout=None)
+    try:
+        code = process.wait(timeout=None)
+    finally:
+        if timer is not None:
+            timer.cancel()
+    if timed_out[0]:
+        raise RuntimeError(f"NSUM 同步超时（{config.timeout_seconds}s）")
     if code != 0:
         tail = "\n".join(lines[-15:])
         raise RuntimeError(f"NSUM 同步失败（exit={code}）：\n{tail}")
