@@ -19,6 +19,8 @@ DEFAULT_CONFIG: Dict[str, Any] = {
     "java": "java",
     "git": "",
     "sync_format": "hmcl",
+    "repo_preference": "auto",
+    "repo_timeout_seconds": 0,
     "auto_install_core": True,
     "launch_on_sync_failure": False,
     "prepare_on_load": False,
@@ -70,6 +72,18 @@ class Config:
     @property
     def sync_format(self) -> str:
         return str(self.raw.get("sync_format") or "hmcl")
+
+    @property
+    def repo_preference(self) -> str:
+        value = str(self.raw.get("repo_preference") or "auto").strip().lower()
+        return value if value in {"auto", "ssh", "https", "http", "manual"} else "auto"
+
+    @property
+    def repo_timeout_seconds(self) -> int:
+        try:
+            return max(0, int(self.raw.get("repo_timeout_seconds") or 0))
+        except (TypeError, ValueError):
+            return 0
 
     @property
     def auto_install_core(self) -> bool:

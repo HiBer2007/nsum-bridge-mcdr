@@ -32,6 +32,8 @@ def build_config(args) -> Config:
         "git_branch": args.git_branch,
         "server_dir": args.server_dir or "server",
         "nsum_runtime": args.runtime or "NeoServerUpdateModpack",
+        "repo_preference": args.repo_preference,
+        "repo_timeout_seconds": args.repo_timeout,
         "java": args.java,
         "auto_install_core": not args.no_core,
         "launch_on_sync_failure": args.allow_sync_failure,
@@ -46,6 +48,11 @@ def main(argv=None) -> int:
     parser.add_argument("--git-branch", default="", help="git 分支")
     parser.add_argument("--server-dir", help="服务端目录（默认 ./server）")
     parser.add_argument("--runtime", help="NSUM Runtime 可执行文件路径")
+    parser.add_argument("--repo-preference", default="auto",
+                        choices=["auto", "ssh", "https", "http", "manual"],
+                        help="仓库地址优先级（默认 auto 最快）")
+    parser.add_argument("--repo-timeout", type=int, default=0,
+                        help="每个仓库地址的探测/克隆超时秒数（0 使用 Runtime 默认）")
     parser.add_argument("--java", default="java", help="Java 可执行文件")
     parser.add_argument("--no-core", action="store_true", help="不安装/切换服务端核心")
     parser.add_argument("--allow-sync-failure", action="store_true", help="同步失败仍返回 0")

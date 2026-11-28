@@ -135,6 +135,26 @@ class SyncAndInstallTests(unittest.TestCase):
         self.assertEqual(cmd[:4], [str(runtime), "exec", "build", "--repo"])
         self.assertEqual(cmd[-4:], ["--format", "hmcl", "--export", str(server)])
 
+    def test_build_command_repo_selection(self):
+        runtime = Path(tempfile.mkdtemp()) / "NeoServerUpdateModpack"
+        server = Path(tempfile.mkdtemp()) / "mc"
+        cmd = build_command(runtime, "https://x/y.git", "base", "main", server,
+                            repo_preference="ssh", repo_timeout_seconds=30)
+        self.assertIn("--repo-preference", cmd)
+        self.assertEqual(cmd[cmd.index("--repo-preference") + 1], "ssh")
+        self.assertIn("--repo-timeout", cmd)
+        self.assertEqual(cmd[cmd.index("--repo-timeout") + 1], "30")
+
+    def test_config_repo_selection(self):
+        cfg = Config(base_dir=Path(tempfile.mkdtemp()), raw={
+            "repo_preference": "https", "repo_timeout_seconds": "45"})
+        self.assertEqual(cfg.repo_preference, "https")
+        self.assertEqual(cfg.repo_timeout_seconds, 45)
+        bad = Config(base_dir=Path(tempfile.mkdtemp()), raw={
+            "repo_preference": "unknown", "repo_timeout_seconds": "bad"})
+        self.assertEqual(bad.repo_preference, "auto")
+        self.assertEqual(bad.repo_timeout_seconds, 0)
+
     def test_looks_installed(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

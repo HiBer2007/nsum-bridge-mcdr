@@ -15,10 +15,15 @@ Log = Callable[[str], None]
 
 
 def build_command(runtime: Path, repo: str, branch: str, git_branch: str,
-                  server_dir: Path, sync_format: str = "hmcl") -> List[str]:
+                  server_dir: Path, sync_format: str = "hmcl",
+                  repo_preference: str = "auto", repo_timeout_seconds: int = 0) -> List[str]:
     cmd = [str(runtime), "exec", "build", "--repo", repo, "--modpack", branch]
     if git_branch:
         cmd += ["--git-branch", git_branch]
+    if repo_preference and repo_preference != "auto":
+        cmd += ["--repo-preference", repo_preference]
+    if repo_timeout_seconds > 0:
+        cmd += ["--repo-timeout", str(repo_timeout_seconds)]
     cmd += ["--format", sync_format, "--export", str(server_dir)]
     return cmd
 
@@ -58,7 +63,8 @@ def sync(config, log: Log = print) -> SyncResult:
         raise RuntimeError(f"NSUM Runtime 不存在：{runtime}")
 
     cmd = build_command(Path(runtime), config.repo, config.branch,
-                        config.git_branch, server_dir, config.sync_format)
+                        config.git_branch, server_dir, config.sync_format,
+                        config.repo_preference, config.repo_timeout_seconds)
     log("[NSUM] 同步命令：" + " ".join(cmd))
 
     lines: List[str] = []
