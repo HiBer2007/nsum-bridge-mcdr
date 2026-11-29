@@ -88,6 +88,10 @@ def prepare(config: Config, log: Log = print, server=None) -> PrepareResult:
         log("[NSUM] 实例未提供 gameVersion，跳过核心安装")
 
     if instance.repo:
+        # 实例（尤其是 .nsumpack 导入的）是仓库/分支的权威来源；配置只做兜底。
+        config.raw["repo"] = instance.repo
+        config.raw["branch"] = instance.branch or config.branch
+        config.raw["git_branch"] = instance.git_branch or config.git_branch
         try:
             sync(config, log)
             result.synced = True

@@ -14,7 +14,7 @@ from nsum_bridge.pluginsync import apply_plugin_folders
 from nsum_bridge.gitpath import env_with_git, git_candidates, resolve_git
 from nsum_bridge.prepare import prepare
 from nsum_bridge.sync import build_command, describe_stage
-from nsum_bridge.installer import CORE_INSTALLERS, _looks_installed, _pick_asset
+from nsum_bridge.installer import CORE_INSTALLERS, _looks_installed, _paper_url, _pick_asset
 from nsum_bridge import nsumpack
 
 
@@ -159,6 +159,27 @@ class SyncAndInstallTests(unittest.TestCase):
         self.assertEqual(bad.repo_preference, "auto")
         self.assertEqual(bad.repo_timeout_seconds, 0)
 
+    def test_velocity_version_and_build_selection(self):
+        with mock.patch("nsum_bridge.installer._get_json") as get_json:
+            get_json.side_effect = [
+                {"versions": ["1.20.1", "1.21.1"]},
+                {"builds": [{"build": 100}, {"build": 101}]},
+            ]
+            url = _paper_url("velocity", "1.21.1", "100", lambda m: None)
+            self.assertIn("/versions/1.21.1/builds/100/", url)
+            self.assertIn("velocity-1.21.1-100.jar", url)
+
+    def test_proxy_missing_version_falls_back(self):
+        with mock.patch("nsum_bridge.installer._get_json") as get_json:
+            messages = []
+            get_json.side_effect = [
+                {"versions": ["1.20.1", "1.21.1"]},
+                {"builds": [{"build": 101}]},
+            ]
+            url = _paper_url("velocity", "1.19.4", "", messages.append)
+            self.assertIn("/versions/1.21.1/", url)
+            self.assertTrue(any("回退" in message for message in messages))
+
     def test_looks_installed(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -268,9 +289,10 @@ class PrepareTests(unittest.TestCase):
                         "server_dir": "server"})
             cfg = Config(base_dir=root, raw=raw)
             with mock.patch("nsum_bridge.prepare.ensure_core", return_value=True), \
-                 mock.patch("nsum_bridge.prepare.sync", return_value=None):
-                result = prepare(cfg, log=lambda m: None)
+                 mock.patch("nsum_bridge.prepare.sync", return_value=None) as sync_mock:
+                prepare(cfg, log=lambda m: None)
             self.assertEqual((cfg.server_dir / "config/a.txt").read_bytes(), b"a")
+            self.assertEqual(sync_mock.call_args[0][0].repo, "https://example/repo.git")
             instance = Instance.read(cfg.server_dir)
             self.assertIsNotNone(instance)
             self.assertEqual(instance.modloader, "neoforge")
