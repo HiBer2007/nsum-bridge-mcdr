@@ -24,6 +24,8 @@ DEFAULT_CONFIG: Dict[str, Any] = {
     "repo_preference": "auto",
     "repo_timeout_seconds": 0,
     "auto_install_core": True,
+    "installer_mirrors": [],
+    "installer_timeout_seconds": 120,
     "launch_on_sync_failure": False,
     "prepare_on_load": False,
     "timeout_seconds": 1800,
@@ -99,6 +101,18 @@ class Config:
             return max(0, int(self.raw.get("repo_timeout_seconds") or 0))
         except (TypeError, ValueError):
             return 0
+
+    @property
+    def installer_mirrors(self) -> list:
+        value = self.raw.get("installer_mirrors") or []
+        return [str(v) for v in value] if isinstance(value, list) else []
+
+    @property
+    def installer_timeout_seconds(self) -> int:
+        try:
+            return max(10, int(self.raw.get("installer_timeout_seconds", 120)))
+        except (TypeError, ValueError):
+            return 120
 
     @property
     def auto_install_core(self) -> bool:

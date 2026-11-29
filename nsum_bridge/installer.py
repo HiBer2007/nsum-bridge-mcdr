@@ -35,6 +35,18 @@ QUILT_INSTALLER = ("https://maven.quiltmc.org/repository/release/org/quiltmc/qui
 QUILT_INSTALLER_VERSION = "0.11.1"
 FORGE_MAVEN = "https://maven.minecraftforge.net/net/minecraftforge/forge/{mc}-{ver}/forge-{mc}-{ver}-installer.jar"
 NEOFORGE_MAVEN = "https://maven.neoforged.net/releases/net/neoforged/neoforge/{ver}/neoforge-{ver}-installer.jar"
+NEOFORGE_MIRRORS = (
+    "https://bmclapi2.bangbang93.com/maven/net/neoforged/neoforge/{ver}/neoforge-{ver}-installer.jar",
+)
+FORGE_MIRRORS = (
+    "https://bmclapi2.bangbang93.com/maven/net/minecraftforge/forge/{mc}-{ver}/forge-{mc}-{ver}-installer.jar",
+)
+FABRIC_MIRRORS = (
+    "https://bmclapi2.bangbang93.com/maven/net/fabricmc/fabric-installer/{v}/fabric-installer-{v}.jar",
+)
+QUILT_MIRRORS = (
+    "https://bmclapi2.bangbang93.com/maven/org/quiltmc/quilt-installer/{v}/quilt-installer-{v}.jar",
+)
 
 MANUAL_CORES: set = set()
 
@@ -58,15 +70,73 @@ def _get_json(url: str) -> dict:
         return json.loads(response.read().decode("utf-8"))
 
 
-def _download(url: str, target: Path, log: Log, sha1: str = "") -> Path:
+def _download(url: str, target: Path, log: Log, sha1: str = "", timeout: int = 120) -> Path:
     target.parent.mkdir(parents=True, exist_ok=True)
     log(f"[NSUM] 下载 {url}")
-    with _urlopen(url, 180) as response:
+    with _urlopen(url, timeout) as response:
         data = response.read()
     if sha1 and hashlib.sha1(data).hexdigest().lower() != sha1.lower():
         raise RuntimeError(f"SHA1 校验失败：{url}")
     target.write_bytes(data)
     return target
+
+
+def _installer_ok(path: Path) -> bool:
+    """安装器缓存有效性：存在、非空、ZIP 头。旧缓存不完整时不使用。"""
+    try:
+        if not path.is_file() or path.stat().st_size < 50_000:
+            return False
+        with path.open("rb") as handle:
+            return handle.read(2) == b"PK"
+    except OSError:
+        return False
+
+
+def _config_mirrors(config, key: str) -> list:
+    value = getattr(config, key, None)
+    if not isinstance(value, (list, tuple, set)):
+        return []
+    return [str(v).strip() for v in value if str(v).strip()]
+
+
+def _ensure_installer(urls: list, target: Path, config, log: Log) -> Path:
+    """优先使用已有缓存；下载失败时回退镜像，最后仍可用已有缓存。
+
+    `urls` 为按优先级排列的下载地址（官方在前、镜像在后）。下载先写 `.part`
+    再原子替换，避免中断留下损坏的安装器。
+    """
+    if _installer_ok(target):
+        log(f"[NSUM] 使用安装器缓存：{target}")
+        return target
+
+    candidates = [url for url in urls if url]
+    candidates += _config_mirrors(config, "installer_mirrors")
+    errors = []
+    for url in candidates:
+        tmp = target.with_name(target.name + ".part")
+        try:
+            _download(url, tmp, log)
+            if not _installer_ok(tmp):
+                raise RuntimeError("下载内容不是有效 JAR")
+            tmp.replace(target)
+            log(f"[NSUM] 安装器已缓存：{target}")
+            return target
+        except Exception as exc:  # noqa: BLE001
+            errors.append(f"{url}: {exc}")
+            log(f"[NSUM] 安装器下载失败：{url}（{exc}）")
+            try:
+                tmp.unlink(missing_ok=True)
+            except OSError:
+                pass
+
+    if _installer_ok(target):
+        log(f"[NSUM] 下载失败，回退已有安装器缓存：{target}")
+        return target
+    detail = "\n".join(errors[-3:]) if errors else "无可用地址"
+    raise RuntimeError(
+        f"无法下载安装器，且本地缓存无效：{target}\n{detail}\n"
+        "请手动把安装器放到该路径后重试（文件名必须一致）。"
+    )
 
 
 def _run(cmd, cwd: Path, log: Log, env=None) -> None:
@@ -111,8 +181,9 @@ def _installer_cache(server_dir: Path) -> Path:
 
 def install_fabric(instance: Instance, server_dir: Path, config, log: Log) -> None:
     installer = _installer_cache(server_dir) / f"fabric-installer-{FABRIC_INSTALLER_VERSION}.jar"
-    if not installer.is_file():
-        _download(FABRIC_INSTALLER.format(v=FABRIC_INSTALLER_VERSION), installer, log)
+    _ensure_installer([FABRIC_INSTALLER.format(v=FABRIC_INSTALLER_VERSION)]
+                      + [m.format(v=FABRIC_INSTALLER_VERSION) for m in FABRIC_MIRRORS],
+                      installer, config, log)
     _run([config.java, "-jar", str(installer), "server",
           "-dir", str(server_dir), "-mcversion", instance.game_version,
           "-loader", instance.modloader_version, "-downloadMinecraft"], server_dir, log)
@@ -121,8 +192,9 @@ def install_fabric(instance: Instance, server_dir: Path, config, log: Log) -> No
 
 def install_quilt(instance: Instance, server_dir: Path, config, log: Log) -> None:
     installer = _installer_cache(server_dir) / f"quilt-installer-{QUILT_INSTALLER_VERSION}.jar"
-    if not installer.is_file():
-        _download(QUILT_INSTALLER.format(v=QUILT_INSTALLER_VERSION), installer, log)
+    _ensure_installer([QUILT_INSTALLER.format(v=QUILT_INSTALLER_VERSION)]
+                      + [m.format(v=QUILT_INSTALLER_VERSION) for m in QUILT_MIRRORS],
+                      installer, config, log)
     _run([config.java, "-jar", str(installer), "install", "server",
           instance.game_version, "--loader", instance.modloader_version,
           "--install-dir", str(server_dir), "--download-server"], server_dir, log)
@@ -130,8 +202,12 @@ def install_quilt(instance: Instance, server_dir: Path, config, log: Log) -> Non
 
 
 def install_forge(instance: Instance, server_dir: Path, config, log: Log) -> None:
-    installer = _installer_cache(server_dir) / "forge-installer.jar"
-    _download(FORGE_MAVEN.format(mc=instance.game_version, ver=instance.modloader_version), installer, log)
+    installer = _installer_cache(server_dir) / (
+        f"forge-{instance.game_version}-{instance.modloader_version}-installer.jar")
+    args = {"mc": instance.game_version, "ver": instance.modloader_version}
+    _ensure_installer([FORGE_MAVEN.format(**args)]
+                      + [m.format(**args) for m in FORGE_MIRRORS],
+                      installer, config, log)
     _run([config.java, "-jar", str(installer), "--installServer"], server_dir, log)
     _write_eula(server_dir, log)
 
@@ -143,7 +219,9 @@ def install_neoforge(instance: Instance, server_dir: Path, config, log: Log) -> 
     if not version:
         raise RuntimeError("实例缺少 NeoForge 版本（modloaderVersion）")
     installer = _installer_cache(server_dir) / f"neoforge-{version}-installer.jar"
-    _download(NEOFORGE_MAVEN.format(ver=version), installer, log)
+    _ensure_installer([NEOFORGE_MAVEN.format(ver=version)]
+                      + [m.format(ver=version) for m in NEOFORGE_MIRRORS],
+                      installer, config, log)
     _run([config.java, "-jar", str(installer), "--installServer"], server_dir, log)
     _write_eula(server_dir, log)
 

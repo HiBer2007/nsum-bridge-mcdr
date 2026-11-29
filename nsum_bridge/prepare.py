@@ -5,8 +5,12 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Callable, List, Optional
 
+import os
+import subprocess
+
 from . import cores
 from .config import Config
+from .gitpath import env_with_git, resolve_git
 from .instance import Instance, normalize_branch_type
 from .installer import ensure_core
 from .mcdr_config import sync_mcdr_config
@@ -38,6 +42,32 @@ class PrepareResult:
         if self.notes:
             parts.append("；".join(self.notes))
         return "，".join(parts)
+
+
+def _remote_commit(config: Config, repo: str, git_branch: str) -> str:
+    """同步后用 `git ls-remote` 解析远端 HEAD，写回 sourceCommit。"""
+    if not repo:
+        return ""
+    git = resolve_git(config.nsum_runtime, config.git)
+    if git is None:
+        return ""
+    ref = f"refs/heads/{git_branch}" if git_branch else "HEAD"
+    try:
+        proc = subprocess.run(
+            [str(git), "ls-remote", repo, ref],
+            stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True,
+            encoding="utf-8", errors="replace", timeout=45,
+            env=env_with_git(git),
+        )
+    except Exception:  # noqa: BLE001
+        return ""
+    if proc.returncode != 0:
+        return ""
+    for line in (proc.stdout or "").splitlines():
+        parts = line.split()
+        if parts and len(parts[0]) == 40 and all(c in "0123456789abcdefABCDEF" for c in parts[0]):
+            return parts[0].lower()
+    return ""
 
 
 def prepare(config: Config, log: Log = print, server=None) -> PrepareResult:
@@ -99,6 +129,13 @@ def prepare(config: Config, log: Log = print, server=None) -> PrepareResult:
         try:
             sync(config, log)
             result.synced = True
+            commit = _remote_commit(config, instance.repo,
+                                    instance.git_branch or config.git_branch)
+            if commit:
+                instance.source_commit = commit
+                instance.source_git_branch = instance.git_branch or config.git_branch
+                instance.write(server_dir)
+                log(f"[NSUM] sourceCommit 已更新：{commit}")
         except Exception as exc:  # noqa: BLE001
             if config.launch_on_sync_failure:
                 log(f"[NSUM] 同步失败但配置允许继续启动：{exc}")
