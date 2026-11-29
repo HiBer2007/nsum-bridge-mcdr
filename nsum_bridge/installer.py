@@ -11,8 +11,10 @@ from __future__ import annotations
 import hashlib
 import os
 import json
+import signal
 import subprocess
 import urllib.request
+import zipfile
 from pathlib import Path
 from typing import Callable, Optional
 
@@ -37,6 +39,11 @@ FORGE_MAVEN = "https://maven.minecraftforge.net/net/minecraftforge/forge/{mc}-{v
 NEOFORGE_MAVEN = "https://maven.neoforged.net/releases/net/neoforged/neoforge/{ver}/neoforge-{ver}-installer.jar"
 NEOFORGE_MIRRORS = (
     "https://bmclapi2.bangbang93.com/maven/net/neoforged/neoforge/{ver}/neoforge-{ver}-installer.jar",
+    "https://neoforged.forgecdn.net/releases/net/neoforged/neoforge/{ver}/neoforge-{ver}-installer.jar",
+)
+NEOFORGE_LIBRARY_MIRRORS = (
+    "https://bmclapi2.bangbang93.com/maven",
+    "https://neoforged.forgecdn.net/releases",
 )
 FORGE_MIRRORS = (
     "https://bmclapi2.bangbang93.com/maven/net/minecraftforge/forge/{mc}-{ver}/forge-{mc}-{ver}-installer.jar",
@@ -139,13 +146,110 @@ def _ensure_installer(urls: list, target: Path, config, log: Log) -> Path:
     )
 
 
-def _run(cmd, cwd: Path, log: Log, env=None) -> None:
+def _patched_installer(installer: Path, mirror: str, log: Log) -> Path:
+    """把安装器内嵌的 maven.neoforged.net URL 改写成镜像地址。
+
+    NeoForge 的 `--mirror` 不会改写 install_profile/version.json 里的绝对
+    libraries URL，因此必须在 JAR 的 JSON 条目上做替换。结果按镜像缓存到
+    安装器旁边，失败时回退原安装器。
+    """
+    if not mirror:
+        return installer
+    slug = hashlib.sha256(mirror.encode("utf-8")).hexdigest()[:12]
+    target = installer.with_name(f"{installer.stem}-nsum-{slug}.jar")
+    try:
+        if target.is_file() and target.stat().st_mtime >= installer.stat().st_mtime:
+            return target
+    except OSError:
+        pass
+
+    base = mirror.rstrip("/")
+    tmp = target.with_name(target.name + ".part")
+    changed = False
+    try:
+        with zipfile.ZipFile(installer, "r") as source, \
+                zipfile.ZipFile(tmp, "w", zipfile.ZIP_DEFLATED) as out:
+            for item in source.infolist():
+                data = source.read(item.filename)
+                if item.filename.lower().endswith(".json"):
+                    text = data.decode("utf-8", errors="replace")
+                    new = text.replace("https://maven.neoforged.net/releases", base)
+                    if new == text and "maven.neoforged.net" in text:
+                        new = text.replace("https://maven.neoforged.net", base)
+                    if new != text:
+                        data = new.encode("utf-8")
+                        changed = True
+                out.writestr(item, data)
+        if not changed:
+            tmp.unlink(missing_ok=True)
+            log("[NSUM] 安装器已包含镜像地址，直接使用")
+            return installer
+        tmp.replace(target)
+        log(f"[NSUM] 已生成镜像安装器：{target}")
+        return target
+    except Exception as exc:  # noqa: BLE001
+        tmp.unlink(missing_ok=True)
+        log(f"[NSUM] 生成镜像安装器失败，回退原安装器：{exc}")
+        return installer
+
+
+def _run_installer_with_mirrors(installer: Path, server_dir: Path, config, log: Log) -> None:
+    """运行 NeoForge 安装器；优先镜像下载 libraries，最后回退官方。"""
+    mirrors = list(dict.fromkeys(NEOFORGE_LIBRARY_MIRRORS
+                                 + tuple(_config_mirrors(config, "maven_mirrors"))))
+    timeout = getattr(config, "installer_run_timeout_seconds", 600)
+    if not isinstance(timeout, int) or timeout <= 0:
+        timeout = 600
+    errors = []
+    attempts = [(name, name) for name in mirrors] + [("official", "")]
+    for label, mirror in attempts:
+        if mirror:
+            installer_for_run = _patched_installer(installer, mirror, log)
+        else:
+            installer_for_run = installer
+        cmd = [config.java, "-jar", str(installer_for_run), "--installServer"]
+        try:
+            log(f"[NSUM] 运行 NeoForge 安装器（libraries 源：{label}）")
+            _run(cmd, server_dir, log, timeout=timeout)
+            return
+        except RuntimeError as exc:
+            errors.append(f"{label}: {exc}")
+            log(f"[NSUM] 安装器尝试失败（{label}）：{exc}")
+    detail = "\n".join(errors[-3:])
+    raise RuntimeError("NeoForge 安装器所有镜像均失败：\n" + detail)
+
+
+def _run(cmd, cwd: Path, log: Log, env=None, timeout: int = 0) -> None:
     log("[NSUM] 执行：" + " ".join(str(c) for c in cmd))
-    proc = subprocess.run(cmd, cwd=str(cwd), stdout=subprocess.PIPE,
-                          stderr=subprocess.STDOUT, text=True, encoding="utf-8",
-                          errors="replace", env=env)
+    if timeout:
+        log(f"[NSUM] 命令超时上限：{timeout}s")
+    kwargs = dict(cwd=str(cwd), stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                  text=True, encoding="utf-8", errors="replace", env=env)
+    if os.name != "nt":
+        kwargs["start_new_session"] = True
+    proc = subprocess.Popen(cmd, **kwargs)
+    try:
+        output, _ = proc.communicate(timeout=timeout if timeout else None)
+    except subprocess.TimeoutExpired:
+        if os.name == "nt":
+            subprocess.run(["taskkill", "/F", "/T", "/PID", str(proc.pid)],
+                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        else:
+            try:
+                os.killpg(os.getpgid(proc.pid), signal.SIGKILL)
+            except Exception:  # noqa: BLE001
+                try:
+                    proc.kill()
+                except Exception:  # noqa: BLE001
+                    pass
+        try:
+            output, _ = proc.communicate(timeout=10)
+        except Exception:  # noqa: BLE001
+            output = ""
+        tail = "\n".join((output or "").splitlines()[-15:])
+        raise RuntimeError(f"命令超时（{timeout}s）：{tail}")
     if proc.returncode != 0:
-        tail = "\n".join((proc.stdout or "").splitlines()[-15:])
+        tail = "\n".join((output or "").splitlines()[-15:])
         raise RuntimeError(f"命令失败（exit={proc.returncode}）：{tail}")
 
 
@@ -222,7 +326,7 @@ def install_neoforge(instance: Instance, server_dir: Path, config, log: Log) -> 
     _ensure_installer([NEOFORGE_MAVEN.format(ver=version)]
                       + [m.format(ver=version) for m in NEOFORGE_MIRRORS],
                       installer, config, log)
-    _run([config.java, "-jar", str(installer), "--installServer"], server_dir, log)
+    _run_installer_with_mirrors(installer, server_dir, config, log)
     _write_eula(server_dir, log)
 
 

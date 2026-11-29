@@ -84,24 +84,31 @@ def sync_mcdr_config(server, core_id: str, modloader: str = "", java: str = "jav
         log("[NSUM] MCDR 配置格式异常，跳过 handler/start_command 同步")
         return None
 
-    changed = False
+    changes = {}
     current_handler = str(config.get("handler") or "")
     if current_handler != wanted_handler:
-        config["handler"] = wanted_handler
-        changed = True
+        changes["handler"] = wanted_handler
         log(f"[NSUM] MCDR handler 已更新：{current_handler or '(空)'} → {wanted_handler}")
 
     current_start = str(config.get("start_command") or "")
     if wanted_start and current_start.strip() in DEFAULT_START_COMMANDS:
         if current_start != wanted_start:
-            config["start_command"] = wanted_start
-            changed = True
+            changes["start_command"] = wanted_start
             log(f"[NSUM] MCDR start_command 已写入：{wanted_start}")
     elif current_start.strip():
         log(f"[NSUM] 保留自定义 MCDR start_command：{current_start}")
 
-    if not changed:
+    if not changes:
         return wanted_handler
+    config.update(changes)
+    modify = getattr(server, "modify_mcdr_config", None)
+    if callable(modify):
+        try:
+            modify(changes)
+            log("[NSUM] MCDR 配置已保存")
+            return wanted_handler
+        except Exception as exc:  # noqa: BLE001
+            log(f"[NSUM] 保存 MCDR 配置失败：{exc}")
     save = getattr(server, "save_config", None)
     if callable(save):
         try:
@@ -109,7 +116,6 @@ def sync_mcdr_config(server, core_id: str, modloader: str = "", java: str = "jav
             log("[NSUM] MCDR 配置已保存")
         except Exception as exc:  # noqa: BLE001
             log(f"[NSUM] 保存 MCDR 配置失败：{exc}")
-            return None
     else:
         log("[NSUM] 当前 MCDR 版本不支持自动保存，请手动确认 handler/start_command")
     return wanted_handler
