@@ -137,8 +137,13 @@ def install_forge(instance: Instance, server_dir: Path, config, log: Log) -> Non
 
 
 def install_neoforge(instance: Instance, server_dir: Path, config, log: Log) -> None:
-    installer = _installer_cache(server_dir) / "neoforge-installer.jar"
-    _download(NEOFORGE_MAVEN.format(ver=instance.modloader_version), installer, log)
+    version = (instance.modloader_version or "").strip()
+    if version.lower().startswith("neoforge-"):
+        version = version[len("neoforge-"):]
+    if not version:
+        raise RuntimeError("实例缺少 NeoForge 版本（modloaderVersion）")
+    installer = _installer_cache(server_dir) / f"neoforge-{version}-installer.jar"
+    _download(NEOFORGE_MAVEN.format(ver=version), installer, log)
     _run([config.java, "-jar", str(installer), "--installServer"], server_dir, log)
     _write_eula(server_dir, log)
 
@@ -169,25 +174,41 @@ def install_purpur(instance: Instance, server_dir: Path, config, log: Log) -> No
     _write_eula(server_dir, log)
 
 
-def _paper_latest(project: str, log: Log) -> str:
+def _paper_url(project: str, mc_version: str, build: str, log: Log) -> str:
+    """选择与实例匹配的 Project 版本/构建；代理服未指定时回退最新并警告。"""
     versions = _get_json(PAPER_API.format(project=project) + "/versions").get("versions", [])
     if not versions:
         raise RuntimeError(f"{project} 没有可用版本")
-    version = versions[-1]
+    requested = (mc_version or "").strip()
+    if requested and requested in versions:
+        version = requested
+    else:
+        version = versions[-1]
+        if requested:
+            log(f"[NSUM] {project} 没有 Minecraft {requested} 版本，回退最新 {version}")
     builds = _get_json(f"{PAPER_API.format(project=project)}/versions/{version}/builds").get("builds", [])
     if not builds:
         raise RuntimeError(f"{project} {version} 没有可用构建")
-    build = builds[-1]["build"]
-    return (f"{PAPER_API.format(project=project)}/versions/{version}/builds/{build}/downloads/"
-            f"{project}-{version}-{build}.jar")
+    wanted = (build or "").strip()
+    selected = str(builds[-1]["build"])
+    if wanted:
+        match = next((item for item in builds if str(item.get("build")) == wanted), None)
+        if match is not None:
+            selected = wanted
+        else:
+            log(f"[NSUM] {project} {version} 没有构建 {wanted}，回退最新 {selected}")
+    return (f"{PAPER_API.format(project=project)}/versions/{version}/builds/{selected}/downloads/"
+            f"{project}-{version}-{selected}.jar")
 
 
 def install_velocity(instance: Instance, server_dir: Path, config, log: Log) -> None:
-    _download(_paper_latest("velocity", log), server_dir / "server.jar", log)
+    _download(_paper_url("velocity", instance.game_version, instance.core_version, log),
+              server_dir / "server.jar", log)
 
 
 def install_waterfall(instance: Instance, server_dir: Path, config, log: Log) -> None:
-    _download(_paper_latest("waterfall", log), server_dir / "server.jar", log)
+    _download(_paper_url("waterfall", instance.game_version, instance.core_version, log),
+              server_dir / "server.jar", log)
 
 
 def install_bungeecord(instance: Instance, server_dir: Path, config, log: Log) -> None:

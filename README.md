@@ -3,6 +3,7 @@
 服务端版的 NSUM 同步器：**在服务器启动之前**完成
 
 1. 读取 `.NSUM/instance.json`（仓库 / 分支 / 分支类型 / 游戏版本 / 加载器或核心 / 版本）；
+   可选先从 `.nsumpack` 导入（`nsumpack` 配置或 `!!nsum install <包>`），与 FLFHMCL bridge 的包格式一致；
 2. 核心或加载器不一致时，自动安装或切换**服务端核心**（原版 / 插件服 / 模组服 / 混合服 / 代理服 / 基岩互通）；
 3. 调用 NSUM Runtime CLI 同步整合包内容（mods/config/…，含指针下载、覆盖规则、serverconfig 规则）；
 4. 把仓库 `plugin/<插件配置目录>/` 映射到服务端 `plugins/<插件配置目录>/`（插件配置，和 `/config` 一样支持子目录）；
@@ -29,10 +30,10 @@
 |---|---|---|
 | 原版 | Minecraft 官方服务端 | ✅ 下载 Mojang `server.jar` |
 | 插件服 | Paper / Purpur / Folia | ✅ PaperMC API / Purpur API 下载 |
-| 插件服 | Spigot / Pufferfish | ⚠️ 需手动放置（构建链复杂） |
+| 插件服 | Spigot / Pufferfish | ✅ BuildTools / Jenkins 自动构建 |
 | 模组服 | Fabric / Quilt / Forge / NeoForge | ✅ 官方安装器 |
-| 混合服 | Mohist / Arclight / Cardboard | ⚠️ 需手动放置 |
-| 代理服 | Velocity / Waterfall / BungeeCord | ✅ 下载最新构建 |
+| 混合服 | Mohist / Arclight / Cardboard | ✅ API / GitHub Releases 自动匹配 |
+| 代理服 | Velocity / Waterfall / BungeeCord | ✅ 按实例 MC 版本选择构建（Velocity/Waterfall） |
 | 基岩互通 | Geyser（Standalone） | ✅ 下载最新构建 |
 
 查看完整清单与分类：
@@ -62,7 +63,7 @@ python -m nsum_bridge.cli --list-cores
 依赖：MCDReforged >= 2.10；NSUM Runtime（`NeoServerUpdateModpack`）在 `nsum_runtime` 指定的路径；
 Java 在 `java` 指定的路径或 PATH。**不需要 FLFHMCL**。
 
-兼容 NSUM Runtime **>= 1.0.7**（多地址自动最快、单地址超时回退；旧版 Runtime 仍可同步，但不会自动选优）。
+兼容 NSUM Runtime **>= 1.0.7**，插件版本 **0.5.0**（多地址自动最快、单地址超时回退、`.nsumpack` 导入；旧版 Runtime 仍可同步，但不会自动选优）。
 
 ## 配置
 
@@ -78,6 +79,8 @@ MCDR 插件配置目录下的 `config.json`（首次加载自动生成）：
   "nsum_runtime": "NeoServerUpdateModpack",
   "java": "java",
   "sync_format": "hmcl",
+  "nsumpack": "",
+  "nsumpack_install": "if_missing",
   "repo_preference": "auto",
   "repo_timeout_seconds": 0,
   "auto_install_core": true,
@@ -88,6 +91,8 @@ MCDR 插件配置目录下的 `config.json`（首次加载自动生成）：
 ```
 
 - `server_dir`：服务端工作目录（相对 MCDR 根目录或绝对路径），实例标记位于 `<server_dir>/.NSUM/instance.json`。
+- `nsumpack`：可选的 `.nsumpack` 路径；启动前按 `nsumpack_install` 导入（`if_missing` 默认 / `always` / `never`）。
+- `nsumpack_install`：`if_missing` 仅在缺少 `.NSUM/instance.json` 时导入；`always` 每次启动重新导入；`never` 忽略。
 - `nsum_runtime`：NSUM Runtime 可执行文件（Linux 下为 `NeoServerUpdateModpack`）。
 - `repo_preference`：`auto`（默认，最快）/ `ssh` / `https` / `http` / `manual`（只用 `repo` 指定地址）；
 - `repo_timeout_seconds`：每个地址的探测/克隆超时秒数，`0` 使用 Runtime 默认（探测 8s、克隆 120s）。
@@ -138,7 +143,9 @@ python -m nsum_bridge.cli \
 退出码：`0` 成功；`1` 准备失败（应阻止启动）；`2` 参数错误。
 
 常用参数：`--no-core`（只同步内容）、`--allow-sync-failure`、`--java /usr/bin/java`、
-`--config /etc/nsum/config.json`、`--list-cores`。
+`--config /etc/nsum/config.json`、`--nsumpack <包>`、`--list-cores`。
+
+MCDR 内命令：`!!nsum status`、`!!nsum sync`、`!!nsum install <包>`。
 
 ## 测试
 

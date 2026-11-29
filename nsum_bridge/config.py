@@ -19,6 +19,8 @@ DEFAULT_CONFIG: Dict[str, Any] = {
     "java": "java",
     "git": "",
     "sync_format": "hmcl",
+    "nsumpack": "",
+    "nsumpack_install": "if_missing",
     "repo_preference": "auto",
     "repo_timeout_seconds": 0,
     "auto_install_core": True,
@@ -72,6 +74,19 @@ class Config:
     @property
     def sync_format(self) -> str:
         return str(self.raw.get("sync_format") or "hmcl")
+
+    @property
+    def nsumpack(self):
+        value = str(self.raw.get("nsumpack") or "").strip()
+        if not value:
+            return None
+        path = Path(value)
+        return path if path.is_absolute() else (self.base_dir / path).resolve()
+
+    @property
+    def nsumpack_install(self) -> str:
+        value = str(self.raw.get("nsumpack_install") or "if_missing").strip().lower()
+        return value if value in {"if_missing", "always", "never"} else "if_missing"
 
     @property
     def repo_preference(self) -> str:

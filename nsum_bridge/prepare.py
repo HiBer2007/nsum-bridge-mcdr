@@ -10,6 +10,7 @@ from .config import Config
 from .instance import Instance, normalize_branch_type
 from .installer import ensure_core
 from .mcdr_config import sync_handler
+from . import nsumpack
 from .pluginsync import apply_plugin_folders
 from .sync import sync
 
@@ -44,6 +45,18 @@ def prepare(config: Config, log: Log = print, server=None) -> PrepareResult:
     server_dir = config.server_dir
     server_dir.mkdir(parents=True, exist_ok=True)
 
+    pack_name = ""
+    if config.nsumpack and config.nsumpack_install != "never":
+        pack_path = config.nsumpack
+        marker = server_dir / ".NSUM" / "instance.json"
+        if config.nsumpack_install == "always" or not marker.is_file():
+            try:
+                installed = nsumpack.install(pack_path, server_dir, log)
+                pack_name = installed.manifest.name
+            except Exception as exc:  # noqa: BLE001
+                raise RuntimeError(f"安装 .nsumpack 失败：{exc}") from exc
+        elif not pack_path.is_file():
+            raise RuntimeError(f"配置的 .nsumpack 不存在：{pack_path}")
     instance = Instance.read(server_dir)
     if instance is None:
         if not config.repo:
@@ -66,6 +79,8 @@ def prepare(config: Config, log: Log = print, server=None) -> PrepareResult:
 
     core_id = (instance.core or "").strip().lower() or instance.modloader or "vanilla"
     result = PrepareResult(instance=instance, core=core_id)
+    if pack_name:
+        result.notes.append(f"整合包：{pack_name}")
 
     if config.auto_install_core and instance.game_version:
         result.installed = ensure_core(instance, config, log)

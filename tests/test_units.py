@@ -1,5 +1,8 @@
+import hashlib
+import json
 import tempfile
 import unittest
+import zipfile
 from pathlib import Path
 from unittest import mock
 
@@ -12,6 +15,7 @@ from nsum_bridge.gitpath import env_with_git, git_candidates, resolve_git
 from nsum_bridge.prepare import prepare
 from nsum_bridge.sync import build_command, describe_stage
 from nsum_bridge.installer import CORE_INSTALLERS, _looks_installed, _pick_asset
+from nsum_bridge import nsumpack
 
 
 class InstanceTests(unittest.TestCase):
@@ -163,6 +167,69 @@ class SyncAndInstallTests(unittest.TestCase):
             self.assertTrue(_looks_installed(root, "paper"))
 
 
+class NsumPackTests(unittest.TestCase):
+    def _pack(self, root: Path, manifest: dict, files: dict) -> Path:
+        archive = root / "pack.nsumpack"
+        with zipfile.ZipFile(archive, "w") as zf:
+            zf.writestr("nsum.index.json", json.dumps(manifest))
+            for name, data in files.items():
+                zf.writestr(name, data)
+        return archive
+
+    def test_embedded_install_and_cache(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            content = b'{"hello": "world"}'
+            sha = hashlib.sha256(content).hexdigest()
+            manifest = {
+                "name": "Server Pack", "version": "1.2.3", "pack_format": 3,
+                "gameVersion": "1.21.1", "modloader": "neoforge",
+                "modloaderVersion": "21.1.209", "core": "neoforge",
+                "instance": {"branch": "server", "branchType": "server",
+                             "gitBranch": "main", "repo": "git@example/repo.git"},
+                "repository": {"urls": [
+                    {"type": "ssh", "url": "git@example/repo.git"},
+                    {"type": "https", "url": "https://example/repo.git"}]},
+                "embedded": [{"path": "config/server.toml", "sha256": sha}],
+            }
+            archive = self._pack(root, manifest, {"overrides/config/server.toml": content})
+            server = root / "server"
+            result = nsumpack.install(archive, server, log=lambda m: None)
+            self.assertEqual(result.files, 1)
+            self.assertEqual((server / "config/server.toml").read_bytes(), content)
+            self.assertEqual(result.instance.repo_urls[0], "git@example/repo.git")
+            self.assertEqual(result.instance.pack_format, 3)
+            self.assertEqual(result.instance.modloader, "neoforge")
+            cache = root / ".nsum" / "cache" / "files" / sha
+            self.assertTrue(cache.is_file())
+
+    def test_legacy_overrides_and_traversal(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            manifest = {"name": "Legacy", "instance": {"branch": "base", "branchType": "server"}}
+            archive = self._pack(root, manifest, {
+                "overrides/config/a.txt": b"a",
+                "overrides/../outside.txt": b"bad",
+            })
+            server = root / "server"
+            result = nsumpack.install(archive, server, log=lambda m: None)
+            self.assertEqual((server / "config/a.txt").read_bytes(), b"a")
+            self.assertFalse((root / "outside.txt").exists())
+
+    def test_embedded_traversal_skipped(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            manifest = {
+                "name": "Bad", "instance": {"branch": "base"},
+                "embedded": [{"path": "../outside.txt", "sha256": ""}],
+            }
+            archive = self._pack(root, manifest, {"overrides/../outside.txt": b"bad"})
+            server = root / "server"
+            result = nsumpack.install(archive, server, log=lambda m: None)
+            self.assertTrue(result.warnings)
+            self.assertFalse((root / "outside.txt").exists())
+
+
 class PrepareTests(unittest.TestCase):
     def _config(self, tmp, repo="git@x/y.git"):
         raw = dict(DEFAULT_CONFIG)
@@ -184,6 +251,30 @@ class PrepareTests(unittest.TestCase):
             with mock.patch("nsum_bridge.prepare.sync", return_value=None):
                 with self.assertRaises(RuntimeError):
                     prepare(cfg, log=lambda m: None)
+
+    def test_prepare_imports_nsumpack(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            archive = root / "server.nsumpack"
+            manifest = {
+                "name": "Packed", "gameVersion": "1.21.1", "modloader": "neoforge",
+                "modloaderVersion": "21.1.209", "instance": {
+                    "branch": "server", "branchType": "server", "repo": "https://example/repo.git"}}
+            with zipfile.ZipFile(archive, "w") as zf:
+                zf.writestr("nsum.index.json", json.dumps(manifest))
+                zf.writestr("overrides/config/a.txt", b"a")
+            raw = dict(DEFAULT_CONFIG)
+            raw.update({"nsumpack": str(archive), "nsumpack_install": "always",
+                        "server_dir": "server"})
+            cfg = Config(base_dir=root, raw=raw)
+            with mock.patch("nsum_bridge.prepare.ensure_core", return_value=True), \
+                 mock.patch("nsum_bridge.prepare.sync", return_value=None):
+                result = prepare(cfg, log=lambda m: None)
+            self.assertEqual((cfg.server_dir / "config/a.txt").read_bytes(), b"a")
+            instance = Instance.read(cfg.server_dir)
+            self.assertIsNotNone(instance)
+            self.assertEqual(instance.modloader, "neoforge")
+            self.assertEqual(instance.branch_type, "server")
 
     def test_prepare_syncs_and_installs(self):
         with tempfile.TemporaryDirectory() as tmp:

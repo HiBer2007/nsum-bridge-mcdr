@@ -32,6 +32,8 @@ def build_config(args) -> Config:
         "git_branch": args.git_branch,
         "server_dir": args.server_dir or "server",
         "nsum_runtime": args.runtime or "NeoServerUpdateModpack",
+        "nsumpack": args.nsumpack or "",
+        "nsumpack_install": args.nsumpack_install,
         "repo_preference": args.repo_preference,
         "repo_timeout_seconds": args.repo_timeout,
         "java": args.java,
@@ -44,6 +46,10 @@ def main(argv=None) -> int:
     parser = argparse.ArgumentParser(prog="nsum_bridge")
     parser.add_argument("--config", help="配置文件路径（JSON）")
     parser.add_argument("--repo", help="NSUM 仓库地址")
+    parser.add_argument("--nsumpack", help="导入 .nsumpack 整合包后再准备")
+    parser.add_argument("--nsumpack-install", default="always",
+                        choices=["always", "if_missing", "never"],
+                        help=".nsumpack 安装模式（默认 always）")
     parser.add_argument("--branch", default="base", help="整合包分支")
     parser.add_argument("--git-branch", default="", help="git 分支")
     parser.add_argument("--server-dir", help="服务端目录（默认 ./server）")
