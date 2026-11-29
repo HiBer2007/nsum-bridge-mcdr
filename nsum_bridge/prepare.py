@@ -9,7 +9,7 @@ from . import cores
 from .config import Config
 from .instance import Instance, normalize_branch_type
 from .installer import ensure_core
-from .mcdr_config import sync_handler
+from .mcdr_config import sync_mcdr_config
 from . import nsumpack
 from .pluginsync import apply_plugin_folders
 from .sync import sync
@@ -77,7 +77,11 @@ def prepare(config: Config, log: Log = print, server=None) -> PrepareResult:
     if instance.is_client_only:
         raise RuntimeError("该分支为「客户端专用」，不能用于服务端启动")
 
-    core_id = (instance.core or "").strip().lower() or instance.modloader or "vanilla"
+    core_id = cores.effective(instance.core, instance.modloader)
+    if core_id != instance.core:
+        instance.core = core_id
+        instance.write(server_dir)
+        log(f"[NSUM] 已按加载器修正服务端核心：{core_id}")
     result = PrepareResult(instance=instance, core=core_id)
     if pack_name:
         result.notes.append(f"整合包：{pack_name}")
@@ -108,7 +112,8 @@ def prepare(config: Config, log: Log = print, server=None) -> PrepareResult:
     result.plugin_folders = apply_plugin_folders(server_dir, log)
 
     if server is not None:
-        handler = sync_handler(server, core_id, instance.modloader, log)
+        handler = sync_mcdr_config(server, core_id, instance.modloader,
+                                   config.java, config.server_dir, log)
         if handler:
             result.handler = handler
 

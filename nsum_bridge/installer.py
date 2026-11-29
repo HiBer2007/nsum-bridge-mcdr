@@ -366,10 +366,8 @@ def ensure_core(instance: Instance, config, log: Log) -> bool:
     if instance.is_client_only:
         raise RuntimeError("该分支为「客户端专用」，不能用于服务端")
 
-    core_id = (instance.core or "").strip().lower()
     loader = normalize_loader(instance.modloader)
-    if not core_id:
-        core_id = loader or "vanilla"
+    core_id = cores.effective(instance.core, instance.modloader)
     core = cores.get(core_id)
     if core is None:
         raise RuntimeError(f"未知的核心：{instance.core}")

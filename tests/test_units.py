@@ -9,7 +9,7 @@ from unittest import mock
 from nsum_bridge import cores
 from nsum_bridge.config import Config, DEFAULT_CONFIG
 from nsum_bridge.instance import Instance, normalize_branch_type, normalize_loader
-from nsum_bridge.mcdr_config import handler_for
+from nsum_bridge.mcdr_config import handler_for, start_command_for, sync_mcdr_config
 from nsum_bridge.pluginsync import apply_plugin_folders
 from nsum_bridge.gitpath import env_with_git, git_candidates, resolve_git
 from nsum_bridge.prepare import prepare
@@ -81,6 +81,60 @@ class HandlerTests(unittest.TestCase):
         self.assertEqual(handler_for("vanilla"), "vanilla_handler")
         self.assertEqual(handler_for("unknown", "fabric"), "fabric_handler")
 
+
+class EffectiveCoreTests(unittest.TestCase):
+    def test_vanilla_core_with_neoforge_uses_neoforge(self):
+        self.assertEqual(cores.effective("vanilla", "neoforge"), "neoforge")
+        self.assertEqual(cores.effective("", "NeoForge-21.1.266"), "neoforge")
+        self.assertEqual(cores.effective("paper", "neoforge"), "paper")
+        self.assertEqual(cores.effective("vanilla", ""), "vanilla")
+
+    def test_start_command_for_cores(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "run.sh").write_text("#!/bin/sh\n", encoding="utf-8")
+            self.assertEqual(start_command_for("vanilla", "neoforge", "java", root),
+                             "bash run.sh nogui")
+            self.assertIn("fabric-server-launch.jar", start_command_for("fabric", "", "java", root))
+            self.assertIn("-jar server.jar", start_command_for("paper", "", "java", root))
+            self.assertEqual(start_command_for("velocity", "", "/opt/java bin/java", root),
+                             "'/opt/java bin/java' -jar server.jar")
+
+    def test_sync_replaces_template_start_command(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "run.sh").write_text("#!/bin/sh\n", encoding="utf-8")
+
+            class FakeServer:
+                def __init__(self):
+                    self.config = {"handler": "vanilla_handler",
+                                   "start_command": "echo Hello world from MCDReforged"}
+                    self.saved = False
+                def get_mcdr_config(self):
+                    return self.config
+                def save_config(self):
+                    self.saved = True
+
+            server = FakeServer()
+            handler = sync_mcdr_config(server, "vanilla", "neoforge", "java", root,
+                                       log=lambda m: None)
+            self.assertEqual(handler, "forge_handler")
+            self.assertEqual(server.config["handler"], "forge_handler")
+            self.assertEqual(server.config["start_command"], "bash run.sh nogui")
+            self.assertTrue(server.saved)
+
+    def test_sync_keeps_custom_start_command(self):
+        class FakeServer:
+            def __init__(self):
+                self.config = {"handler": "forge_handler", "start_command": "java -Xmx4G -jar custom.jar"}
+            def get_mcdr_config(self):
+                return self.config
+            def save_config(self):
+                pass
+
+        server = FakeServer()
+        sync_mcdr_config(server, "neoforge", "neoforge", "java", Path("."), log=lambda m: None)
+        self.assertEqual(server.config["start_command"], "java -Xmx4G -jar custom.jar")
 
 class PluginFolderTests(unittest.TestCase):
     def test_maps_plugin_config_folder(self):

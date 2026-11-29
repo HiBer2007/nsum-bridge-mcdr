@@ -74,7 +74,7 @@ def _register_commands(server) -> None:
         source.reply(
             f"[NSUM] {instance.name} | 仓库 {instance.repo or '（无）'} | 分支 {instance.branch}"
             f" | 游戏 {instance.game_version or '?'} | 加载器 {instance.modloader or 'vanilla'}"
-            f" {instance.modloader_version} | 核心 {instance.core or instance.modloader or 'vanilla'}"
+            f" {instance.modloader_version} | 核心 {cores.effective(instance.core, instance.modloader)}"
         )
 
     def cmd_install(source, context) -> None:

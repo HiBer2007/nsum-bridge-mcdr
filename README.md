@@ -63,7 +63,7 @@ python -m nsum_bridge.cli --list-cores
 依赖：MCDReforged >= 2.10；NSUM Runtime（`NeoServerUpdateModpack`）在 `nsum_runtime` 指定的路径；
 Java 在 `java` 指定的路径或 PATH。**不需要 FLFHMCL**。
 
-兼容 NSUM Runtime **>= 1.0.7**，插件版本 **0.5.0**（多地址自动最快、单地址超时回退、`.nsumpack` 导入；旧版 Runtime 仍可同步，但不会自动选优）。
+兼容 NSUM Runtime **>= 1.0.7**，插件版本 **0.5.1**（多地址自动最快、单地址超时回退、`.nsumpack` 导入；旧版 Runtime 仍可同步，但不会自动选优）。
 
 ## 配置
 

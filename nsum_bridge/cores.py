@@ -67,6 +67,34 @@ def get(core_id: str) -> Optional[Core]:
     return _BY_ID.get((core_id or "").strip().lower())
 
 
+def normalize_loader(value: str) -> str:
+    text = (value or "").strip().lower().replace("_", "-")
+    if "neoforge" in text or "neo-forge" in text:
+        return "neoforge"
+    if "quilt" in text:
+        return "quilt"
+    if "fabric" in text:
+        return "fabric"
+    if "forge" in text:
+        return "forge"
+    if text in ("vanilla", "原版", ""):
+        return ""
+    return text
+
+
+def effective(core_id: str, modloader: str = "") -> str:
+    """真实服务端核心：显式 core 优先；core 缺失/vanilla 但加载器非 vanilla 时用加载器。
+
+    `.nsumpack` 旧导出可能把 NeoForge 分支的 core 写成 vanilla，这里做兼容，
+    避免 bridge 下载原版 server.jar。
+    """
+    core = (core_id or "").strip().lower()
+    loader = normalize_loader(modloader)
+    if (not core or core == "vanilla") and loader:
+        return loader
+    return core or "vanilla"
+
+
 def by_category() -> Dict[str, List[Core]]:
     result: Dict[str, List[Core]] = {}
     for core in CORES:
