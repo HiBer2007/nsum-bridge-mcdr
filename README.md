@@ -163,3 +163,14 @@ Fabric 安装；加载器版本 0.16.9→0.15.11；游戏版本 1.21.1→1.20.1�
 - MCDR 的 `on_server_start_pre` 在 2.12+ 提供；更早版本请使用 `prepare_on_load` 或上面的 CLI 包装脚本。
 - 同步失败时插件会抛错并记录到 MCDR 日志；若需要「绝对不能启动」，用 CLI 包装脚本控制启动流程最可靠。
 - 插件服核心只在 `branchType=server` 时允许；客户端专用分支会被直接拒绝。
+
+## 许可证
+
+本项目采用 **OH IT'S HiBer'S SHIT 私有许可证（OIHS）版本 1.1**。OIHS 是私有、源码可用的许可证，不是开源许可证，不向公众授予使用许可。
+
+除 OIHS 1.1 明确允许的情形外，任何使用均须取得单独的书面 OIHS-UAL；商业使用须取得明确允许商业使用的 UAL。官方发布的二进制发行文件可无需 UAL 用于非商业用途。贡献受 OIHS-CLA 管辖（参见 https://github.com/HiBer2007/OIHS）。
+
+- 英文正式文本：[LICENSE](LICENSE)
+- 中文译本：[LICENSE.CN](LICENSE.CN)
+
+SPDX-License-Identifier: LicenseRef-OIHS-1.1
